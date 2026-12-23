@@ -1,0 +1,9 @@
+Input_Size_N,Iterative_Avg_ns,Recursive_Avg_ns,Iter_Steps,Rec_Steps,Status
+1,210.4498,34.7266,1,1,NotFound
+10,96.2720,103.8286,4,4,NotFound
+20,95.6760,110.6628,5,5,NotFound
+50,160.0484,135.7804,6,6,NotFound
+100,136.5274,88.7703,7,7,NotFound
+250,212.4853,125.7888,8,8,NotFound
+500,100.4246,115.6836,9,9,NotFound
+1000,110.8467,133.1904,10,10,NotFound
