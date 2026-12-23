@@ -24,9 +24,8 @@ Penelitian ini membandingkan dua pendekatan Binary Search, yaitu Iteratif dan Re
 ## Struktur Repository
 
 ```text
-Tubes-Binary-Search/
-├── dataset/
-│   └── household_energy.csv
+TubesAKA
+├── household_energy_consumption
 ├── results/
 │   ├── benchmark_results.csv
 │   ├── running_time.png
@@ -35,6 +34,7 @@ Tubes-Binary-Search/
 ├── go.mod
 ├── go.sum
 └── README.md
+
 ```
 
 ## Cara Menjalankan Program
@@ -44,13 +44,13 @@ Pastikan Go sudah terinstal pada perangkat.
 1. Clone repository:
 
 ```bash
-git clone https://github.com/USERNAME/Tubes-Binary-Search.git
+git clone https://github.com/RuliSeptianur/Tubes-AKA-Binary Search.git
 ```
 
 2. Masuk ke folder proyek:
 
 ```bash
-cd Tubes-Binary-Search
+cd TubesAKA
 ```
 
 3. Jalankan program:
@@ -80,8 +80,10 @@ Dataset yang digunakan adalah Household Energy Consumption yang diperoleh dari K
 
 ## Author
 
-Nama: [Nama Anggota/Kelompok]
+Kelompok 19:
+- Ruli Septianur
+- Syifa Rahim
 
-Mata Kuliah: [Nama Mata Kuliah]
+Mata Kuliah: Analisis Kompleksitas Algoritma
 
 Tahun: 2026
