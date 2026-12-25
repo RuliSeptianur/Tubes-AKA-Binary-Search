@@ -20,7 +20,7 @@ import (
 
 type EnergyRecord struct {
 	HouseholdID          string
-	Date                 string // Format YYYY-MM-DD (urutan leksikografis == urutan kronologis)
+	Date                 string
 	EnergyConsumptionKWh float64
 	HouseholdSize        int
 	AvgTemperatureC      float64
@@ -29,453 +29,478 @@ type EnergyRecord struct {
 }
 
 type BenchResult struct {
-	InputSize   int
-	IterAvgNs   float64
-	RecAvgNs    float64
-	IterSteps   int
-	RecSteps    int
-	FoundStatus string
+	HouseholdID string
+	UkuranN     int
+	RataIterNs  float64
+	RataRekNs   float64
+	LangkahIter int
+	LangkahRek  int
+	StatusIter  string
+	StatusRek   string
 }
 
 func loadCSV(path string) ([]EnergyRecord, error) {
-	f, err := os.Open(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer file.Close()
 
-	r := csv.NewReader(f)
-	header, err := r.Read()
-	if err != nil {
+	reader := csv.NewReader(file)
+	if _, err := reader.Read(); err != nil {
 		return nil, err
 	}
-	_ = header
 
-	var records []EnergyRecord
+	var data []EnergyRecord
 	for {
-		row, err := r.Read()
+		baris, err := reader.Read()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return nil, err
 		}
-		if len(row) < 7 {
+		if len(baris) < 7 {
 			continue
 		}
-		energy, _ := strconv.ParseFloat(strings.TrimSpace(row[2]), 64)
-		size, _ := strconv.Atoi(strings.TrimSpace(row[3]))
-		temp, _ := strconv.ParseFloat(strings.TrimSpace(row[4]), 64)
-		peak, _ := strconv.ParseFloat(strings.TrimSpace(row[6]), 64)
+		energi, _ := strconv.ParseFloat(strings.TrimSpace(baris[2]), 64)
+		jumlahOrang, _ := strconv.Atoi(strings.TrimSpace(baris[3]))
+		suhu, _ := strconv.ParseFloat(strings.TrimSpace(baris[4]), 64)
+		puncak, _ := strconv.ParseFloat(strings.TrimSpace(baris[6]), 64)
 
-		records = append(records, EnergyRecord{
-			HouseholdID:          strings.TrimSpace(row[0]),
-			Date:                 strings.TrimSpace(row[1]),
-			EnergyConsumptionKWh: energy,
-			HouseholdSize:        size,
-			AvgTemperatureC:      temp,
-			HasAC:                strings.TrimSpace(row[5]),
-			PeakHoursUsageKWh:    peak,
+		data = append(data, EnergyRecord{
+			HouseholdID:          strings.TrimSpace(baris[0]),
+			Date:                 strings.TrimSpace(baris[1]),
+			EnergyConsumptionKWh: energi,
+			HouseholdSize:        jumlahOrang,
+			AvgTemperatureC:      suhu,
+			HasAC:                strings.TrimSpace(baris[5]),
+			PeakHoursUsageKWh:    puncak,
 		})
 	}
-	return records, nil
+	return data, nil
+}
+
+func saringRumah(data []EnergyRecord, idRumah string) []EnergyRecord {
+	var hasil []EnergyRecord
+	for _, item := range data {
+		if item.HouseholdID == idRumah {
+			hasil = append(hasil, item)
+		}
+	}
+	return hasil
 }
 
 // Mengurutkan slice berdasarkan Date ascending (bukan binary search library)
 func sortByDateAsc(data []EnergyRecord) []EnergyRecord {
-	sorted := make([]EnergyRecord, len(data))
-	copy(sorted, data)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].Date < sorted[j].Date
+	urut := make([]EnergyRecord, len(data))
+	copy(urut, data)
+	sort.Slice(urut, func(i, j int) bool {
+		if urut[i].Date == urut[j].Date {
+			return urut[i].HouseholdID < urut[j].HouseholdID
+		}
+		return urut[i].Date < urut[j].Date
 	})
-	return sorted
+	return urut
 }
 
 // ================= BINARY SEARCH ITERATIF (MANUAL) =================
 
-func binarySearchIterative(arr []EnergyRecord, targetDate string) (int, int) {
-	lo := 0
-	hi := len(arr) - 1
-	steps := 0
-
-	for lo <= hi {
-		steps++
-		mid := lo + (hi-lo)/2
-		if arr[mid].Date == targetDate {
-			return mid, steps
-		} else if arr[mid].Date < targetDate {
-			lo = mid + 1
+func binarySearchIterative(data []EnergyRecord, target string) (int, int) {
+	kiri, kanan := 0, len(data)-1
+	langkah := 0
+	for kiri <= kanan {
+		langkah++
+		tengah := kiri + (kanan-kiri)/2
+		if data[tengah].Date == target {
+			return tengah, langkah
+		} else if data[tengah].Date < target {
+			kiri = tengah + 1
 		} else {
-			hi = mid - 1
+			kanan = tengah - 1
 		}
 	}
-	return -1, steps
+	return -1, langkah
 }
 
 // Lower bound iteratif: indeks pertama dengan Date >= targetDate
-func lowerBoundIterative(arr []EnergyRecord, targetDate string) int {
-	lo := 0
-	hi := len(arr)
-	for lo < hi {
-		mid := lo + (hi-lo)/2
-		if arr[mid].Date < targetDate {
-			lo = mid + 1
+func lowerBoundIterative(data []EnergyRecord, target string) (int, int) {
+	kiri, kanan := 0, len(data)
+	langkah := 0
+	for kiri < kanan {
+		langkah++
+		tengah := kiri + (kanan-kiri)/2
+		if data[tengah].Date < target {
+			kiri = tengah + 1
 		} else {
-			hi = mid
+			kanan = tengah
 		}
 	}
-	return lo
+	return kiri, langkah
 }
 
 // Upper bound iteratif: indeks pertama dengan Date > targetDate
-func upperBoundIterative(arr []EnergyRecord, targetDate string) int {
-	lo := 0
-	hi := len(arr)
-	for lo < hi {
-		mid := lo + (hi-lo)/2
-		if arr[mid].Date <= targetDate {
-			lo = mid + 1
+func upperBoundIterative(data []EnergyRecord, target string) (int, int) {
+	kiri, kanan := 0, len(data)
+	langkah := 0
+	for kiri < kanan {
+		langkah++
+		tengah := kiri + (kanan-kiri)/2
+		if data[tengah].Date <= target {
+			kiri = tengah + 1
 		} else {
-			hi = mid
+			kanan = tengah
 		}
 	}
-	return lo
+	return kiri, langkah
 }
 
 // ================= BINARY SEARCH REKURSIF (MANUAL) =================
 
-func binarySearchRecursive(arr []EnergyRecord, targetDate string, lo int, hi int, steps int) (int, int) {
-	if lo > hi {
-		return -1, steps
+func binarySearchRecursive(data []EnergyRecord, target string, kiri, kanan, langkah int) (int, int) {
+	if kiri > kanan || kiri < 0 || kanan >= len(data) {
+		return -1, langkah
 	}
-	steps++
-	mid := lo + (hi-lo)/2
-	if arr[mid].Date == targetDate {
-		return mid, steps
-	} else if arr[mid].Date < targetDate {
-		return binarySearchRecursive(arr, targetDate, mid+1, hi, steps)
+	langkah++
+	tengah := kiri + (kanan-kiri)/2
+	if data[tengah].Date == target {
+		return tengah, langkah
+	} else if data[tengah].Date < target {
+		return binarySearchRecursive(data, target, tengah+1, kanan, langkah)
 	}
-	return binarySearchRecursive(arr, targetDate, lo, mid-1, steps)
+	return binarySearchRecursive(data, target, kiri, tengah-1, langkah)
 }
 
-func lowerBoundRecursive(arr []EnergyRecord, targetDate string, lo int, hi int) int {
-	if lo >= hi {
-		return lo
+func lowerBoundRecursive(data []EnergyRecord, target string, kiri, kanan, langkah int) (int, int) {
+	if kiri >= kanan {
+		return kiri, langkah
 	}
-	mid := lo + (hi-lo)/2
-	if arr[mid].Date < targetDate {
-		return lowerBoundRecursive(arr, targetDate, mid+1, hi)
+	langkah++
+	tengah := kiri + (kanan-kiri)/2
+	if data[tengah].Date < target {
+		return lowerBoundRecursive(data, target, tengah+1, kanan, langkah)
 	}
-	return lowerBoundRecursive(arr, targetDate, lo, mid)
+	return lowerBoundRecursive(data, target, kiri, tengah, langkah)
 }
 
-func upperBoundRecursive(arr []EnergyRecord, targetDate string, lo int, hi int) int {
-	if lo >= hi {
-		return lo
+func upperBoundRecursive(data []EnergyRecord, target string, kiri, kanan, langkah int) (int, int) {
+	if kiri >= kanan {
+		return kiri, langkah
 	}
-	mid := lo + (hi-lo)/2
-	if arr[mid].Date <= targetDate {
-		return upperBoundRecursive(arr, targetDate, mid+1, hi)
+	langkah++
+	tengah := kiri + (kanan-kiri)/2
+	if data[tengah].Date <= target {
+		return upperBoundRecursive(data, target, tengah+1, kanan, langkah)
 	}
-	return upperBoundRecursive(arr, targetDate, lo, mid)
+	return upperBoundRecursive(data, target, kiri, tengah, langkah)
 }
 
 // Menyiapkan slice berukuran n dari dataset yang sudah diurutkan berdasarkan Date
-func buildSortedSliceOfSize(allSorted []EnergyRecord, n int) []EnergyRecord {
-	if n <= 0 {
-		return nil
+func ambilPotonganRumah(dataRumah []EnergyRecord, n int) ([]EnergyRecord, bool) {
+	if n <= 0 || len(dataRumah) == 0 {
+		return nil, false
 	}
-	if n <= len(allSorted) {
-		sub := make([]EnergyRecord, n)
-		copy(sub, allSorted[:n])
-		return sub
+	if n <= len(dataRumah) {
+		potongan := make([]EnergyRecord, n)
+		copy(potongan, dataRumah[:n])
+		return potongan, false
 	}
-	// Jika n melebihi total baris CSV, bentuk rentang tanggal sintetik terurut
-	out := make([]EnergyRecord, n)
-	base := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-	template := allSorted[0]
-	for i := 0; i < n; i++ {
-		rec := template
-		rec.Date = base.AddDate(0, 0, i).Format("2006-01-02")
-		out[i] = rec
+	hasil := make([]EnergyRecord, n)
+	copy(hasil, dataRumah)
+	mulai := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	contoh := dataRumah[len(dataRumah)-1]
+	for i := len(dataRumah); i < n; i++ {
+		item := contoh
+		item.Date = mulai.AddDate(0, 0, i-len(dataRumah)).Format("2006-01-02")
+		hasil[i] = item
 	}
-	return out
+	return hasil, true
 }
 
-func runBenchmark(allSorted []EnergyRecord, sizes []int, targetDate string, repeat int, mode string) []BenchResult {
-	results := make([]BenchResult, 0, len(sizes))
+func runBenchmark(idRumah string, dataRumah []EnergyRecord, ukuran []int, target string, ulang int, mode string) []BenchResult {
+	hasil := make([]BenchResult, 0, len(ukuran))
 
-	for _, n := range sizes {
-		sub := buildSortedSliceOfSize(allSorted, n)
-		var iterAvg, recAvg float64
-		var iterSteps, recSteps int
-		var idx int
-		var status string
+	for _, n := range ukuran {
+		potongan, _ := ambilPotonganRumah(dataRumah, n)
+		if len(potongan) == 0 {
+			continue
+		}
+
+		var rataIter, rataRek float64
+		var langkahIter, langkahRek int
+		statusIter := "-"
+		statusRek := "-"
 
 		if mode == "iter" || mode == "both" {
-			start := time.Now()
-			for r := 0; r < repeat; r++ {
-				idx, iterSteps = binarySearchIterative(sub, targetDate)
+			var idx int
+			mulai := time.Now()
+			for r := 0; r < ulang; r++ {
+				idx, langkahIter = binarySearchIterative(potongan, target)
 			}
-			elapsed := time.Since(start).Nanoseconds()
-			iterAvg = float64(elapsed) / float64(repeat)
+			rataIter = float64(time.Since(mulai).Nanoseconds()) / float64(ulang)
 			if idx >= 0 {
-				status = fmt.Sprintf("Found@%d", idx)
+				statusIter = fmt.Sprintf("Found@%d", idx)
 			} else {
-				status = "NotFound"
+				statusIter = "NotFound"
 			}
 		}
 
 		if mode == "rec" || mode == "both" {
-			start := time.Now()
-			for r := 0; r < repeat; r++ {
-				idx, recSteps = binarySearchRecursive(sub, targetDate, 0, len(sub)-1, 0)
+			var idx int
+			mulai := time.Now()
+			for r := 0; r < ulang; r++ {
+				idx, langkahRek = binarySearchRecursive(potongan, target, 0, len(potongan)-1, 0)
 			}
-			elapsed := time.Since(start).Nanoseconds()
-			recAvg = float64(elapsed) / float64(repeat)
+			rataRek = float64(time.Since(mulai).Nanoseconds()) / float64(ulang)
 			if idx >= 0 {
-				status = fmt.Sprintf("Found@%d", idx)
+				statusRek = fmt.Sprintf("Found@%d", idx)
 			} else {
-				status = "NotFound"
+				statusRek = "NotFound"
 			}
 		}
 
-		results = append(results, BenchResult{
-			InputSize:   n,
-			IterAvgNs:   iterAvg,
-			RecAvgNs:    recAvg,
-			IterSteps:   iterSteps,
-			RecSteps:    recSteps,
-			FoundStatus: status,
+		hasil = append(hasil, BenchResult{
+			IdRumah:     idRumah,
+			UkuranN:     n,
+			RataIterNs:  rataIter,
+			RataRekNs:   rataRek,
+			LangkahIter: langkahIter,
+			LangkahRek:  langkahRek,
+			StatusIter:  statusIter,
+			StatusRek:   statusRek,
 		})
 	}
-	return results
+	return hasil
 }
 
-func printComparisonTable(results []BenchResult, mode string) {
+func printComparisonTable(hasil []BenchResult, mode string) {
 	fmt.Println("\n==================== TABEL PERBANDINGAN RUNNING TIME ====================")
-	fmt.Printf("%-10s | %-15s | %-15s | %-10s | %-10s | %-12s\n",
-		"Size (N)", "Iteratif (ns)", "Rekursif (ns)", "Step Iter", "Step Rec", "Status")
-	fmt.Println(strings.Repeat("-", 82))
+	fmt.Printf("%-10s | %-15s | %-15s | %-10s | %-10s | %-11s | %-11s\n",
+		"Size (N)", "Iteratif (ns)", "Rekursif (ns)", "Step Iter", "Step Rec", "Status Iter", "Status Rec")
+	fmt.Println(strings.Repeat("-", 98))
 
-	for _, r := range results {
-		iterStr := "-"
-		recStr := "-"
+	for _, r := range hasil {
+		teksIter := "-"
+		teksRek := "-"
 		if mode == "iter" || mode == "both" {
-			iterStr = fmt.Sprintf("%.2f", r.IterAvgNs)
+			teksIter = fmt.Sprintf("%.2f", r.RataIterNs)
 		}
 		if mode == "rec" || mode == "both" {
-			recStr = fmt.Sprintf("%.2f", r.RecAvgNs)
+			teksRek = fmt.Sprintf("%.2f", r.RataRekNs)
 		}
-		fmt.Printf("%-10d | %-15s | %-15s | %-10d | %-10d | %-12s\n",
-			r.InputSize, iterStr, recStr, r.IterSteps, r.RecSteps, r.FoundStatus)
+		fmt.Printf("%-10d | %-15s | %-15s | %-10d | %-10d | %-11s | %-11s\n",
+			r.UkuranN, teksIter, teksRek, r.LangkahIter, r.LangkahRek, r.StatusIter, r.StatusRek)
 	}
-	fmt.Println("========================================================================")
+	fmt.Println("==========================================================================")
 }
 
-func printAsciiChart(results []BenchResult, mode string) {
+func printAsciiChart(hasil []BenchResult, mode string) {
 	fmt.Println("\n==================== GRAFIK RUNNING TIME (ASCII) ====================")
-	maxVal := 1.0
-	for _, r := range results {
-		if (mode == "iter" || mode == "both") && r.IterAvgNs > maxVal {
-			maxVal = r.IterAvgNs
+	maks := 1.0
+	for _, r := range hasil {
+		if (mode == "iter" || mode == "both") && r.RataIterNs > maks {
+			maks = r.RataIterNs
 		}
-		if (mode == "rec" || mode == "both") && r.RecAvgNs > maxVal {
-			maxVal = r.RecAvgNs
+		if (mode == "rec" || mode == "both") && r.RataRekNs > maks {
+			maks = r.RataRekNs
 		}
 	}
 
-	const barWidth = 35
-	for _, r := range results {
-		fmt.Printf("N = %-6d\n", r.InputSize)
+	const lebar = 35
+	for _, r := range hasil {
+		fmt.Printf("N = %-6d\n", r.UkuranN)
 		if mode == "iter" || mode == "both" {
-			blocks := int((r.IterAvgNs / maxVal) * float64(barWidth))
-			if blocks == 0 && r.IterAvgNs > 0 {
-				blocks = 1
+			blok := int((r.RataIterNs / maks) * float64(lebar))
+			if blok == 0 && r.RataIterNs > 0 {
+				blok = 1
 			}
-			fmt.Printf("  Iteratif : %s (%.1f ns)\n", strings.Repeat("#", blocks), r.IterAvgNs)
+			fmt.Printf("  Iteratif : %s (%.1f ns)\n", strings.Repeat("#", blok), r.RataIterNs)
 		}
 		if mode == "rec" || mode == "both" {
-			blocks := int((r.RecAvgNs / maxVal) * float64(barWidth))
-			if blocks == 0 && r.RecAvgNs > 0 {
-				blocks = 1
+			blok := int((r.RataRekNs / maks) * float64(lebar))
+			if blok == 0 && r.RataRekNs > 0 {
+				blok = 1
 			}
-			fmt.Printf("  Rekursif : %s (%.1f ns)\n", strings.Repeat("*", blocks), r.RecAvgNs)
+			fmt.Printf("  Rekursif : %s (%.1f ns)\n", strings.Repeat("*", blok), r.RataRekNs)
 		}
 	}
 	fmt.Println("======================================================================")
 }
 
-func exportCSV(filename string, results []BenchResult) error {
-	f, err := os.Create(filename)
+func exportCSV(namaFile string, hasil []BenchResult) error {
+	file, err := os.Create(namaFile)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer file.Close()
 
-	w := csv.NewWriter(f)
-	defer w.Flush()
+	writer := csv.NewWriter(file)
+	defer writer.Flush()
 
-	_ = w.Write([]string{"Input_Size_N", "Iterative_Avg_ns", "Recursive_Avg_ns", "Iter_Steps", "Rec_Steps", "Status"})
-	for _, r := range results {
-		_ = w.Write([]string{
-			strconv.Itoa(r.InputSize),
-			fmt.Sprintf("%.4f", r.IterAvgNs),
-			fmt.Sprintf("%.4f", r.RecAvgNs),
-			strconv.Itoa(r.IterSteps),
-			strconv.Itoa(r.RecSteps),
-			r.FoundStatus,
+	_ = writer.Write([]string{"Household_ID", "Input_Size_N", "Iterative_Avg_ns", "Recursive_Avg_ns", "Iter_Steps", "Rec_Steps", "Iter_Status", "Rec_Status"})
+	for _, r := range hasil {
+		_ = writer.Write([]string{
+			r.IdRumah,
+			strconv.Itoa(r.UkuranN),
+			fmt.Sprintf("%.4f", r.RataIterNs),
+			fmt.Sprintf("%.4f", r.RataRekNs),
+			strconv.Itoa(r.LangkahIter),
+			strconv.Itoa(r.LangkahRek),
+			r.StatusIter,
+			r.StatusRek,
 		})
 	}
 	return nil
 }
 
-func querySingleHousehold(records []EnergyRecord, reader *bufio.Reader) {
+func querySingleHousehold(data []EnergyRecord, reader *bufio.Reader) (string, []EnergyRecord, bool) {
 	fmt.Print("Masukkan Household_ID (contoh: H00001): ")
-	hid, _ := reader.ReadString('\n')
-	hid = strings.TrimSpace(hid)
+	idRumah, _ := reader.ReadString('\n')
+	idRumah = strings.TrimSpace(idRumah)
 
-	var filtered []EnergyRecord
-	for _, rec := range records {
-		if rec.HouseholdID == hid {
-			filtered = append(filtered, rec)
-		}
-	}
-	if len(filtered) == 0 {
-		fmt.Printf("Data untuk Household_ID '%s' tidak ditemukan.\n", hid)
-		return
+	tersaring := saringRumah(data, idRumah)
+	if len(tersaring) == 0 {
+		fmt.Printf("Data untuk Household_ID '%s' tidak ditemukan.\n", idRumah)
+		return "", nil, false
 	}
 
-	sorted := sortByDateAsc(filtered)
-	fmt.Printf("\nDitemukan %d record untuk %s (terurut berdasarkan Date):\n", len(sorted), hid)
-	for i, rec := range sorted {
+	urut := sortByDateAsc(tersaring)
+	fmt.Printf("\nDitemukan %d record untuk %s (terurut berdasarkan Date):\n", len(urut), idRumah)
+	for i, item := range urut {
 		fmt.Printf("  [%d] %s | %.2f kWh | Size:%d | Temp:%.1fC | AC:%s | Peak:%.2f kWh\n",
-			i, rec.Date, rec.EnergyConsumptionKWh, rec.HouseholdSize, rec.AvgTemperatureC, rec.HasAC, rec.PeakHoursUsageKWh)
+			i, item.Date, item.EnergyConsumptionKWh, item.HouseholdSize, item.AvgTemperatureC, item.HasAC, item.PeakHoursUsageKWh)
 	}
 
 	fmt.Println("\nPilih jenis pencarian:")
 	fmt.Println("1. Tanggal spesifik (Iteratif vs Rekursif)")
 	fmt.Println("2. Rentang tanggal [StartDate .. EndDate] (Iteratif vs Rekursif)")
 	fmt.Print("Pilihan: ")
-	subChoice, _ := reader.ReadString('\n')
-	subChoice = strings.TrimSpace(subChoice)
+	pilih, _ := reader.ReadString('\n')
+	pilih = strings.TrimSpace(pilih)
 
-	if subChoice == "1" {
+	if pilih == "1" {
 		fmt.Print("Masukkan tanggal target (YYYY-MM-DD, contoh: 2025-04-04): ")
 		target, _ := reader.ReadString('\n')
 		target = strings.TrimSpace(target)
 
-		idxIter, stepsIter := binarySearchIterative(sorted, target)
-		idxRec, stepsRec := binarySearchRecursive(sorted, target, 0, len(sorted)-1, 0)
+		idxIter, langkahIter := binarySearchIterative(urut, target)
+		idxRek, langkahRek := binarySearchRecursive(urut, target, 0, len(urut)-1, 0)
 
-		fmt.Printf("Hasil Iteratif : index=%d, langkah=%d\n", idxIter, stepsIter)
-		fmt.Printf("Hasil Rekursif : index=%d, langkah=%d\n", idxRec, stepsRec)
+		fmt.Printf("Hasil Iteratif : index=%d, langkah=%d\n", idxIter, langkahIter)
+		fmt.Printf("Hasil Rekursif : index=%d, langkah=%d\n", idxRek, langkahRek)
 		if idxIter >= 0 {
-			rec := sorted[idxIter]
+			item := urut[idxIter]
 			fmt.Printf("Record ditemukan: %s | %.2f kWh | Temp %.1f°C | AC: %s\n",
-				rec.Date, rec.EnergyConsumptionKWh, rec.AvgTemperatureC, rec.HasAC)
+				item.Date, item.EnergyConsumptionKWh, item.AvgTemperatureC, item.HasAC)
 		} else {
 			fmt.Println("Record pada tanggal tersebut tidak ditemukan.")
 		}
-	} else if subChoice == "2" {
+	} else if pilih == "2" {
 		fmt.Print("Tanggal mulai (YYYY-MM-DD): ")
-		startD, _ := reader.ReadString('\n')
-		startD = strings.TrimSpace(startD)
+		tglMulai, _ := reader.ReadString('\n')
+		tglMulai = strings.TrimSpace(tglMulai)
 
 		fmt.Print("Tanggal akhir (YYYY-MM-DD): ")
-		endD, _ := reader.ReadString('\n')
-		endD = strings.TrimSpace(endD)
+		tglAkhir, _ := reader.ReadString('\n')
+		tglAkhir = strings.TrimSpace(tglAkhir)
 
-		lIter := lowerBoundIterative(sorted, startD)
-		uIter := upperBoundIterative(sorted, endD)
-		lRec := lowerBoundRecursive(sorted, startD, 0, len(sorted))
-		uRec := upperBoundRecursive(sorted, endD, 0, len(sorted))
+		bawahIter, langkahBawahIter := lowerBoundIterative(urut, tglMulai)
+		atasIter, langkahAtasIter := upperBoundIterative(urut, tglAkhir)
+		bawahRek, langkahBawahRek := lowerBoundRecursive(urut, tglMulai, 0, len(urut), 0)
+		atasRek, langkahAtasRek := upperBoundRecursive(urut, tglAkhir, 0, len(urut), 0)
 
-		fmt.Printf("Rentang Iteratif [%d..%d) | Rentang Rekursif [%d..%d)\n", lIter, uIter, lRec, uRec)
-		if lIter >= uIter {
+		fmt.Printf("Rentang Iteratif [%d..%d) (steps: %d+%d) | Rentang Rekursif [%d..%d) (steps: %d+%d)\n",
+			bawahIter, atasIter, langkahBawahIter, langkahAtasIter, bawahRek, atasRek, langkahBawahRek, langkahAtasRek)
+		if bawahIter >= atasIter {
 			fmt.Println("Tidak ada record dalam rentang tanggal tersebut.")
-			return
+			return idRumah, urut, true
 		}
-		for i := lIter; i < uIter; i++ {
-			rec := sorted[i]
+		for i := bawahIter; i < atasIter; i++ {
+			item := urut[i]
 			fmt.Printf("  %s -> %.2f kWh (Peak: %.2f kWh, AC: %s)\n",
-				rec.Date, rec.EnergyConsumptionKWh, rec.PeakHoursUsageKWh, rec.HasAC)
+				item.Date, item.EnergyConsumptionKWh, item.PeakHoursUsageKWh, item.HasAC)
 		}
 	}
+	return idRumah, urut, true
 }
 
 // savePlot membuat grafik garis PNG (pustaka gonum/plot, murni Go).
 // useLog2 = true -> sumbu X memakai log2(n+1); garis lurus berarti O(log n).
-func savePlot(results []BenchResult, mode, filename string, useLog2 bool) error {
+func savePlot(hasil []BenchResult, mode, namaFile string, pakaiLog2 bool) error {
 	p := plot.New()
 	p.Title.Text = "Running Time Binary Search: Iteratif vs Rekursif"
 	p.Y.Label.Text = "Waktu rata-rata per pencarian (ns)"
-	if useLog2 {
+	if pakaiLog2 {
 		p.X.Label.Text = "log2(n+1)"
 	} else {
 		p.X.Label.Text = "Ukuran input (n)"
 	}
 	p.Legend.Top = true
 
-	xval := func(n int) float64 {
-		if useLog2 {
+	sumbuX := func(n int) float64 {
+		if pakaiLog2 {
 			return math.Log2(float64(n) + 1)
 		}
 		return float64(n)
 	}
 
-	var args []interface{}
+	var seri []interface{}
 	if mode == "iter" || mode == "both" {
-		pts := make(plotter.XYs, len(results))
-		for i, r := range results {
-			pts[i].X = xval(r.InputSize)
-			pts[i].Y = r.IterAvgNs
+		titik := make(plotter.XYs, len(hasil))
+		for i, r := range hasil {
+			titik[i].X = sumbuX(r.UkuranN)
+			titik[i].Y = r.RataIterNs
 		}
-		args = append(args, "Iteratif", pts)
+		seri = append(seri, "Iteratif", titik)
 	}
 	if mode == "rec" || mode == "both" {
-		pts := make(plotter.XYs, len(results))
-		for i, r := range results {
-			pts[i].X = xval(r.InputSize)
-			pts[i].Y = r.RecAvgNs
+		titik := make(plotter.XYs, len(hasil))
+		for i, r := range hasil {
+			titik[i].X = sumbuX(r.UkuranN)
+			titik[i].Y = r.RataRekNs
 		}
-		args = append(args, "Rekursif", pts)
+		seri = append(seri, "Rekursif", titik)
 	}
-	if err := plotutil.AddLinePoints(p, args...); err != nil {
+	if err := plotutil.AddLinePoints(p, seri...); err != nil {
 		return err
 	}
-	return p.Save(9*vg.Inch, 5*vg.Inch, filename)
+	return p.Save(9*vg.Inch, 5*vg.Inch, namaFile)
 }
 
-func parseSizesInput(raw string) []int {
-	parts := strings.Split(raw, ",")
-	var sizes []int
-	for _, p := range parts {
-		v, err := strconv.Atoi(strings.TrimSpace(p))
-		if err == nil && v > 0 {
-			sizes = append(sizes, v)
+func parseSizesInput(mentah string) []int {
+	pecahan := strings.Split(mentah, ",")
+	var ukuran []int
+	for _, bagian := range pecahan {
+		nilai, err := strconv.Atoi(strings.TrimSpace(bagian))
+		if err == nil && nilai > 0 {
+			ukuran = append(ukuran, nilai)
 		}
 	}
-	if len(sizes) == 0 {
+	if len(ukuran) == 0 {
 		return []int{1, 10, 20, 50, 100, 250, 500, 1000}
 	}
-	return sizes
+	return ukuran
 }
 
 func main() {
-	csvPath := "household_energy_consumption.csv"
-	records, err := loadCSV(csvPath)
+	pathCSV := cariFileCSV()
+	data, err := loadCSV(pathCSV)
 	if err != nil {
-		fmt.Printf("Gagal membaca '%s': %v\n", csvPath, err)
+		fmt.Printf("Gagal membaca '%s': %v\n", pathCSV, err)
 		return
 	}
-	globalSorted := sortByDateAsc(records)
 
 	reader := bufio.NewReader(os.Stdin)
+	var idAktif string
+	var dataAktif []EnergyRecord
+
 	for {
 		fmt.Println("\n=======================================================")
 		fmt.Println(" SMART HOUSEHOLD ENERGY - BINARY SEARCH ANALYZER")
-		fmt.Printf(" Dataset dimuat: %d record terurut berdasarkan Date\n", len(globalSorted))
+		fmt.Printf(" Dataset: %s (%d record)\n", pathCSV, len(data))
+		if idAktif != "" {
+			fmt.Printf(" Household aktif: %s (%d record terurut Date)\n", idAktif, len(dataAktif))
+		}
 		fmt.Println("=======================================================")
 		fmt.Println("1. Cari record per Household_ID (tanggal / rentang tanggal)")
 		fmt.Println("2. Benchmark & Bandingkan Running Time (Iteratif vs Rekursif)")
@@ -487,49 +512,71 @@ func main() {
 
 		switch menu {
 		case "1":
-			querySingleHousehold(records, reader)
+			if id, urut, ok := querySingleHousehold(data, reader); ok {
+				idAktif = id
+				dataAktif = urut
+			}
 		case "2":
+			fmt.Print("Masukkan Household_ID untuk benchmark (Enter untuk pakai aktif / H00001): ")
+			inputID, _ := reader.ReadString('\n')
+			inputID = strings.TrimSpace(inputID)
+			if inputID == "" {
+				if idAktif != "" {
+					inputID = idAktif
+				} else {
+					inputID = "H00001"
+				}
+			}
+			tersaring := saringRumah(data, inputID)
+			if len(tersaring) == 0 {
+				fmt.Printf("Data untuk Household_ID '%s' tidak ditemukan.\n", inputID)
+				continue
+			}
+			urut := sortByDateAsc(tersaring)
+			idAktif = inputID
+			dataAktif = urut
+
 			fmt.Println("\nPilih algoritma:")
 			fmt.Println("a. Iteratif saja")
 			fmt.Println("b. Rekursif saja")
 			fmt.Println("c. Keduanya (Iteratif vs Rekursif)")
 			fmt.Print("Pilihan [a/b/c]: ")
-			algChoice, _ := reader.ReadString('\n')
-			algChoice = strings.TrimSpace(strings.ToLower(algChoice))
+			pilihAlg, _ := reader.ReadString('\n')
+			pilihAlg = strings.TrimSpace(strings.ToLower(pilihAlg))
 
 			mode := "both"
-			if algChoice == "a" {
+			if pilihAlg == "a" {
 				mode = "iter"
-			} else if algChoice == "b" {
+			} else if pilihAlg == "b" {
 				mode = "rec"
 			}
 
 			fmt.Print("Masukkan ukuran input N pisahkan koma (Enter untuk default 1,10,20,50,100,250,500,1000): ")
-			rawSizes, _ := reader.ReadString('\n')
-			rawSizes = strings.TrimSpace(rawSizes)
-			sizes := parseSizesInput(rawSizes)
+			inputUkuran, _ := reader.ReadString('\n')
+			inputUkuran = strings.TrimSpace(inputUkuran)
+			ukuran := parseSizesInput(inputUkuran)
 
 			fmt.Print("Tanggal target uji (YYYY-MM-DD, Enter untuk '2099-12-31' worst-case): ")
-			targetDate, _ := reader.ReadString('\n')
-			targetDate = strings.TrimSpace(targetDate)
-			if targetDate == "" {
-				targetDate = "2099-12-31"
+			targetTgl, _ := reader.ReadString('\n')
+			targetTgl = strings.TrimSpace(targetTgl)
+			if targetTgl == "" {
+				targetTgl = "2099-12-31"
 			}
 
-			repeat := 10000
-			results := runBenchmark(globalSorted, sizes, targetDate, repeat, mode)
-			printComparisonTable(results, mode)
-			printAsciiChart(results, mode)
+			ulang := 10000
+			hasil := runBenchmark(idAktif, dataAktif, ukuran, targetTgl, ulang, mode)
+			printComparisonTable(hasil, mode)
+			printAsciiChart(hasil, mode)
 
-			if err := exportCSV("benchmark_results.csv", results); err == nil {
+			if err := exportCSV("benchmark_results.csv", hasil); err == nil {
 				fmt.Println("Data benchmark tersimpan ke 'benchmark_results.csv'.")
 			}
-			if err := savePlot(results, mode, "grafik_running_time.png", false); err == nil {
+			if err := savePlot(hasil, mode, "grafik_running_time.png", false); err == nil {
 				fmt.Println("Grafik tersimpan ke 'grafik_running_time.png'.")
 			} else {
 				fmt.Println("Gagal membuat grafik:", err)
 			}
-			if err := savePlot(results, mode, "grafik_running_time_log2.png", true); err == nil {
+			if err := savePlot(hasil, mode, "grafik_running_time_log2.png", true); err == nil {
 				fmt.Println("Grafik tersimpan ke 'grafik_running_time_log2.png'.")
 			}
 		case "0":
