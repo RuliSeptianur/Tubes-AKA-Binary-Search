@@ -20,7 +20,7 @@ import (
 
 type EnergyRecord struct {
 	HouseholdID          string
-	Date                 string // Format YYYY-MM-DD (urutan leksikografis == urutan kronologis)
+	Date                 string
 	EnergyConsumptionKWh float64
 	HouseholdSize        int
 	AvgTemperatureC      float64
