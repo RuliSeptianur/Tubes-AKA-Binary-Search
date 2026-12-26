@@ -1,0 +1,9 @@
+Household_ID,Input_Size_N,Iterative_Avg_ns,Recursive_Avg_ns,Iter_Steps,Rec_Steps,Iter_Status,Rec_Status
+H00001,1,19.2500,0.0000,1,1,NotFound,NotFound
+H00001,10,50.8400,52.9900,4,4,NotFound,NotFound
+H00001,20,60.5600,54.1700,5,5,NotFound,NotFound
+H00001,50,22.7900,51.0600,6,6,NotFound,NotFound
+H00001,100,52.8300,51.7200,7,7,NotFound,NotFound
+H00001,250,103.7400,53.1500,8,8,NotFound,NotFound
+H00001,500,52.5100,114.2000,9,9,NotFound,NotFound
+H00001,1000,51.8700,163.4000,10,10,NotFound,NotFound
